@@ -8,7 +8,7 @@ import populate_database
 import query_data
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'supersecretkey'
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', os.urandom(24).hex())
 app.config['UPLOAD_FOLDER'] = './data'
 
 class UploadFileForm(FlaskForm):
@@ -25,10 +25,10 @@ def upload_pdf():
         return jsonify({"error": "No file part in the request"}), 400
     
     file = request.files['file']
-    if file.filename == '' or not file.filename.endswith('.pdf'):
+    if file.filename == '' or not file.filename.lower().endswith('.pdf'):
         return jsonify({"error": "No selected file or not a PDF"}), 400
 
-    filepath = os.path.join(UPLOAD_FOLDER, file.filename)
+    filepath = os.path.join(UPLOAD_FOLDER, secure_filename(file.filename))
     file.save(filepath)
     return query(), 200
 
@@ -55,4 +55,4 @@ def submit_string():
         return jsonify({"error": "Request must be JSON"}), 400
 
 if __name__ == '__main__':
-    app.run(debug=True, port=8080)
+    app.run(debug=os.environ.get('FLASK_DEBUG') == '1', port=int(os.environ.get('PORT', 5000)))

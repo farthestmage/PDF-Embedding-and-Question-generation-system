@@ -10,11 +10,8 @@ from langchain.vectorstores.chroma import Chroma
 CHROMA_PATH = "chroma"
 DATA_PATH = "data"
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--reset", action="store_true", help="Reset the database.")
-    args = parser.parse_args()
-    if args.reset:
+def main(reset: bool = False):
+    if reset:
         print("✨ Clearing Database")
         clear_database()
 
@@ -79,4 +76,7 @@ def clear_database():
         shutil.rmtree(CHROMA_PATH)
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reset", action="store_true", help="Reset the database.")
+    args = parser.parse_args()
+    main(reset=args.reset)

@@ -33,8 +33,10 @@ def query_rag(query_text: str):
     response_text = model.invoke(prompt)
 
     sources = [doc.metadata.get("id", None) for doc, _score in results]
-    formatted_response = f"Response: {response_text}\nSources: {sources}"
     return {"response": response_text, "sources": sources}
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("query_text", type=str, help="The question to ask.")
+    args = parser.parse_args()
+    print(main(args.query_text)["response"])

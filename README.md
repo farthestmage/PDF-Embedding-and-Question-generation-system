@@ -1,72 +1,89 @@
-# PDF Embedding and Question generation system 
+# PDF Embedding and Question Generation System
 
-A fully local, privacy-first Retrieval-Augmented Generation (RAG) pipeline that allows users to upload PDF documents and ask questions about their content. This project processes documents locally using state-of-the-art vector embeddings and answers queries using a local Large Language Model (LLM), ensuring no sensitive data ever leaves your machine.
+A fully local Retrieval-Augmented Generation (RAG) app. Upload PDFs, get auto-generated practice questions about them, and ask your own questions. Answers are grounded in the most relevant passages of your documents. Embeddings and inference both run on your machine through [Ollama](https://ollama.com/), so no document data leaves it.
 
-## Tech Stack
-- **Backend**: Python, Flask, Flask-WTF
-- **RAG Orchestration**: LangChain
-- **Vector Database**: ChromaDB
-- **LLM Engine**: Ollama (Running `mistral` for generation and `nomic-embed-text` for embeddings)
-- **Document Processing**: PyPDFDirectoryLoader, RecursiveCharacterTextSplitter
+First built at PEC Hackathon.
 
-##  Prerequisites
-Before you begin, ensure you have the following installed:
-1. **Python 3.8+**
-2. **Ollama**: Download and install from [ollama.com](https://ollama.com/)
-3. Once Ollama is installed, pull the required models by running these commands in your terminal:
-   ```bash
-   ollama pull mistral
-   ollama pull nomic-embed-text
-   ```
+<!-- TODO: add a screenshot or GIF of the upload → questions → answer flow here -->
 
-##  Installation
+## How it works
 
-1. **Clone the repository** (or download the source code):
-   ```bash
-   git clone <your-repo-url>
-   cd <repository-directory>
-   ```
+```
+Ingestion (populate_database.py)
+  PDF → PyPDF loader → 800-char chunks (80 overlap) → nomic-embed-text → ChromaDB
 
-2. **Set up a virtual environment (recommended)**:
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows use `venv\Scripts\activate`
-   ```
+Query (query_data.py)
+  question → nomic-embed-text → top-5 similar chunks → prompt → Mistral → answer + source chunk IDs
+```
 
-3. **Install the required dependencies**:
-   ```bash
-   pip install flask flask-wtf werkzeug langchain langchain-community langchain-chroma pypdf
-   ```
+- **Incremental indexing.** Each chunk gets a deterministic ID, `source:page:index` (for example `data/notes.pdf:4:2`). Re-running ingestion embeds only chunks whose IDs aren't already in ChromaDB, so re-uploading or adding PDFs doesn't re-embed everything.
+- **Grounded answers.** The prompt tells Mistral to answer only from the retrieved context. Every answer is returned with the IDs of the chunks it came from.
+- **Question generation.** After ingestion, the app asks the same pipeline to generate five questions about the uploaded material.
 
-##  Usage
+## Tech stack
 
-1. **Start the Flask Application**:
-   ```bash
-   flask --app main run
-   ```
-   *(Or alternatively: `python main.py` if configured)*
+| Layer | Tools |
+|---|---|
+| API | Python, Flask, Flask-WTF |
+| RAG orchestration | LangChain |
+| Vector store | ChromaDB (persisted in `./chroma`) |
+| Models (via Ollama) | `mistral` (generation), `nomic-embed-text` (embeddings) |
+| PDF processing | `PyPDFDirectoryLoader`, `RecursiveCharacterTextSplitter` |
 
-2. **Access the Web Interface**:
-   Open your browser and navigate to `http://localhost:5000/home`
+## Getting started
 
-3. **Workflow**:
-   - **Upload**: Upload a PDF file through the web interface. The file will be saved to the `./data` directory.
-   - **Process**: Hit the endpoint/button to process the data. The backend will parse the PDFs, chunk the text, generate embeddings, and store them in the Chroma vector database (`./chroma`).
-   - **Query**: Ask questions related to your PDFs. The system will retrieve the top 5 most relevant chunks from ChromaDB and instruct Mistral to construct a precise answer.
+Prerequisites: Python 3.9+ and [Ollama](https://ollama.com/).
 
-##  System Architecture
+```bash
+ollama pull mistral
+ollama pull nomic-embed-text
 
-### 1. Document Ingestion (`populate_database.py`)
-- **Load**: Reads PDFs from the `/data` folder.
-- **Split**: Divides large documents into manageable chunks (800 characters with 80 character overlap).
-- **Embed**: Converts text chunks into vector representations using `nomic-embed-text`.
-- **Store**: Saves the vectors and metadata into a persistent ChromaDB instance.
+git clone https://github.com/farthestmage/PDF-Embedding-and-Question-generation-system.git
+cd PDF-Embedding-and-Question-generation-system
+python -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
 
-### 2. Retrieval & Generation (`query_data.py`)
-- **Query Processing**: Takes user input and generates an embedding vector.
-- **Similarity Search**: Queries ChromaDB for the 5 nearest neighbor chunks (Cosine Similarity).
-- **Prompt Construction**: Injects the retrieved chunks into a strict system prompt.
-- **Inference**: Sends the prompt to the local `mistral` model to generate the final human-readable response.
+python main.py            # serves on http://localhost:5000
+```
 
-##  Contributing
-Contributions, issues, and feature requests are welcome! Feel free to check the issues page.
+Optional environment variables: `PORT` (default `5000`), `SECRET_KEY` (random per run if unset), `FLASK_DEBUG=1`.
+
+## API
+
+| Method | Endpoint | What it does |
+|---|---|---|
+| `GET` | `/home` | Simple upload form |
+| `POST` | `/upload` | Upload a PDF (`multipart/form-data`, field `file`). Indexes it and returns 5 generated questions. |
+| `GET`/`POST` | `/dataup` | Re-index everything in `./data` and return 5 generated questions |
+| `POST` | `/query/` | Ask a question: `{"query": "..."}` returns `{"ans": {"response": "...", "sources": [...]}}` |
+
+```bash
+curl -F "file=@notes.pdf" http://localhost:5000/upload
+curl -X POST http://localhost:5000/query/ \
+     -H "Content-Type: application/json" \
+     -d '{"query": "What is the main argument of chapter 2?"}'
+```
+
+From the command line:
+
+```bash
+python populate_database.py            # index PDFs in ./data
+python populate_database.py --reset    # clear the vector store and re-index
+python query_data.py "your question"
+```
+
+## Project structure
+
+```
+main.py                    Flask app and routes
+populate_database.py       Load → chunk → embed → store, with incremental chunk IDs
+query_data.py              Retrieve top-5 chunks and prompt Mistral
+get_embedding_function.py  Embedding model (nomic-embed-text via Ollama)
+templates/index.html       Upload form
+```
+
+## Limitations
+
+- Scanned (image-only) PDFs aren't OCR'd, so they produce no text.
+- All uploads share one vector store; there's no per-user separation.
+- Retrieval uses a fixed `k=5` with no re-ranking.
